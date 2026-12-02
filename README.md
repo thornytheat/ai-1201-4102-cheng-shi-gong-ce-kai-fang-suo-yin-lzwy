@@ -33,5 +33,6 @@ curl -sf http://127.0.0.1:18201/api/facilities/find \
 
 - [接口、数据和发布约定](docs/SPEC.md)
 - [业务模块与边界操作](docs/DEPTH.md)
+- [公厕换牌批次与名称裁定](docs/SIGNBOARD-RENAMES.md)
 - [实际演练步骤](docs/OPERATIONS.md)
 - [维护时的隐私与权限约定](docs/ACCESS.md)

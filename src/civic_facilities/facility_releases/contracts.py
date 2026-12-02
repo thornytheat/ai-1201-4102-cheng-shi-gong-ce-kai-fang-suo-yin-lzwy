@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 from ..contracts import Rejected, encode, identifier, integer, object_value, words
+from ..signboard_renames.contracts import parse_renames
 
 
 @dataclass(frozen=True)
@@ -12,11 +13,12 @@ class FacilityNoticeAmendment:
     withdrawals: tuple[str, ...]
     revocations: tuple[str, ...]
     site_rules: dict
+    renames: tuple = ()
 
     @classmethod
     def from_body(cls, site_request_body):
         site_request_body = object_value(site_request_body, 'publication')
-        unknown = site_request_body.keys() - {'base', 'operation_id', 'upsert', 'remove', 'ban', 'settings'}
+        unknown = site_request_body.keys() - {'base', 'operation_id', 'upsert', 'remove', 'ban', 'settings', 'renames'}
         if unknown:
             raise Rejected('unknown-fields', 'unsupported publication fields: ' + ', '.join(sorted(unknown)))
         facility_notice_records = site_request_body.get('upsert', [])
@@ -27,7 +29,9 @@ class FacilityNoticeAmendment:
         site_options = tuple(identifier(facility_notice.get('id'), 'id') for facility_notice in facility_notice_records)
         withdrawn = tuple(identifier(key, 'remove') for key in words(site_request_body.get('remove', []), 'remove'))
         banned = tuple(identifier(key, 'ban') for key in words(site_request_body.get('ban', []), 'ban'))
-        all_ids = (*site_options, *withdrawn, *banned)
+        renames = parse_renames(site_request_body.get('renames'))
+        rename_ids = tuple(rename.item for rename in renames)
+        all_ids = (*site_options, *withdrawn, *banned, *rename_ids)
         if len(all_ids) != len(set(all_ids)):
             raise Rejected('overlapping-publication', 'an identifier may appear only once in an amendment')
         site_rules = object_value(site_request_body.get('settings', {}), 'settings')
@@ -39,7 +43,7 @@ class FacilityNoticeAmendment:
             if any(key.startswith('_') for key in facility_notice):
                 raise Rejected('invalid-rows', 'internal row fields are reserved')
         return cls(integer(site_request_body.get('base'), 'base'), identifier(site_request_body.get('operation_id'), 'operation_id'),
-                   tuple(facility_notice_records), withdrawn, banned, site_rules)
+                   tuple(facility_notice_records), withdrawn, banned, site_rules, renames)
 
 
 def site_fingerprint(value):

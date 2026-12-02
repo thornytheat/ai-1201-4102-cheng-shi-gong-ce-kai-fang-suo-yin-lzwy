@@ -1,7 +1,8 @@
 
 from ..contracts import Rejected, decode, encode, identifier, integer, object_value
 from .contracts import FacilityNoticeAmendment, site_fingerprint
-from .index_storage import Connections, drop_record, copy_site_index, open_site_release, replace_record, site_policy_at, tip
+from .index_storage import Connections, drop_record, copy_site_index, open_name_claims, open_site_release, replace_record, site_policy_at, tip
+from ..signboard_renames.adjudication import adjudicate_renames
 
 
 def check_site_base(expected_site_version, current_site):
@@ -14,6 +15,60 @@ def previous_operation(db, site_token, digest):
     if facility_notice is not None and facility_notice[0] != digest:
         raise Rejected('operation-id-in-use', 'operation_id was used for a different change', 409)
     return decode(facility_notice[1]) if facility_notice else None
+
+
+def _live_records(db, revision):
+    rows = db.execute("""
+        SELECT payload FROM index_rows
+        WHERE revision=? AND item NOT IN (SELECT item FROM revoked)
+    """, (revision,))
+    return tuple(decode(payload) for (payload,) in rows)
+
+
+def _registry_at(db, revision):
+    return open_name_claims(db, revision)
+
+
+def _presentation_title(record, new_name):
+    """Swap only the trailing name of the shared '<prefix> · <name>' title."""
+    title = record.get('facility_title')
+    if isinstance(title, str) and '·' in title:
+        return title.rsplit('·', 1)[0].rstrip() + ' · ' + new_name
+    return new_name
+
+
+def apply_rename_batch(db, current_site, site_number, renames, records, site_tokenizer):
+    """Adjudicate and apply a rename batch inside the open write transaction.
+
+    Returns a per-row ruling. Applied renames mutate their record (new title
+    plus an appended name_changes entry) and rebuild its name claims. Held
+    renames leave every row untouched so the prior notice stays live.
+    """
+    registry = _registry_at(db, site_number)
+    ruling = adjudicate_renames(renames, records, registry)
+
+    missing = [row['id'] for row in ruling.held if row.get('reason') == 'unknown-facility']
+    if missing:
+        raise Rejected('rename-target-missing', 'no live notice for id: ' + ', '.join(sorted(missing)), 422)
+
+    by_id = {record['id']: record for record in records}
+    applied = []
+    for row in ruling.applied:
+        record = by_id[row['id']]
+        history = list(record.get('name_changes', ()))
+        history.append({
+            'old_name': row['old_name'],
+            'new_name': row['new_name'],
+            'effective_at': row['effective_at'],
+            'expires_at': row['expires_at'],
+        })
+        updated = dict(record)
+        updated['facility_title'] = _presentation_title(record, row['new_name'])
+        updated['name_changes'] = history
+        replace_record(db, site_number, updated, site_tokenizer)
+        applied.append(row)
+    return {'applied': applied, 'held': ruling.held,
+            'renamed': len(applied), 'held_back': len(ruling.held)}
 
 
 class FacilityNoticeRegister:
@@ -50,11 +105,20 @@ class FacilityNoticeRegister:
             copy_site_index(db, current_site, site_number)
             for facility_notice in change.upserts:
                 replace_record(db, site_number, facility_notice, self.site_tokenizer)
+            rename_ruling = None
+            if change.renames:
+                records = _live_records(db, site_number)
+                rename_ruling = apply_rename_batch(
+                    db, current_site, site_number, change.renames, records, self.site_tokenizer)
             for key in (*change.withdrawals, *change.revocations):
                 drop_record(db, site_number, key)
             retire = (*change.revocations, *change.withdrawals) if self.retire_facility_notice_withdrawals else change.revocations
             db.executemany('INSERT OR IGNORE INTO revoked VALUES (?,?)', ((key, site_number) for key in retire))
             site_counts = {'upserted': len(change.upserts), 'withdrawn': len(change.withdrawals), 'retired': len(retire)}
+            if rename_ruling is not None:
+                site_counts['renamed'] = rename_ruling['renamed']
+                site_counts['rename_held'] = rename_ruling['held_back']
+                site_counts['renames'] = {'applied': rename_ruling['applied'], 'held': rename_ruling['held']}
             db.execute('INSERT INTO revisions VALUES (?,?,?,?)', (site_number, current_site, encode(site_rules), 'publish'))
             return self._operation(db, change.operation_id, digest, site_number, current_site, site_counts)
 

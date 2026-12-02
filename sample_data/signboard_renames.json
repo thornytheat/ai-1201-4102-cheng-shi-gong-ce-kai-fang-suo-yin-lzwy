@@ -1,0 +1,18 @@
+{
+  "base": 2,
+  "operation_id": "friday-signboard-batch",
+  "renames": [
+    {
+      "id": "promenade-lift",
+      "new_name": "果园街服务站",
+      "effective_at": 1796100000,
+      "transition_seconds": 1800
+    },
+    {
+      "id": "lane-plaza",
+      "new_name": "灯塔新亭",
+      "effective_at": 1796100000,
+      "transition_seconds": 1800
+    }
+  ]
+}

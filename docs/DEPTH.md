@@ -15,6 +15,7 @@
 | M5 开放日历 | 开放日历 | `/api/facilities/find` | `src/civic_facilities/opening_calendar/contracts.py` `src/civic_facilities/opening_calendar/observations.py` `src/civic_facilities/opening_calendar/service.py` | `tests/test_opening_calendar.py` |
 | M6 步行顺序 | 步行顺序 | `/api/facilities/find` | `src/civic_facilities/walking_priority/contracts.py` `src/civic_facilities/walking_priority/selection.py` `src/civic_facilities/walking_priority/service.py` | `tests/test_walking_priority.py` |
 | M7 便民目录回执 | 便民目录回执 | `/api/facilities/find` | `src/civic_facilities/public_directory/contracts.py` `src/civic_facilities/public_directory/receipt.py` `src/civic_facilities/public_directory/service.py` | `tests/test_public_directory.py` |
+| M8 公厕换牌裁定 | 换牌批次、名称占用与时间窗检索 | `/api/releases` `/api/facilities/find` | `src/civic_facilities/signboard_renames/contracts.py` `src/civic_facilities/signboard_renames/adjudication.py` `src/civic_facilities/signboard_renames/resolution.py` | `tests/test_signboard_renames.py` |
 
 ## 边界条件与证据
 
@@ -27,3 +28,4 @@
 | TRAP-42 | 观察数据发生在请求以后 | 未来记录抬高线上值 | 观测和接收时间同时对齐 | `src/civic_facilities/opening_calendar/observations.py` | `tests/test_opening_calendar.py::TestOperationalSignals::test_invalid_source_clock_is_excluded` |
 | TRAP-32 | 无效排序数值 | NaN 破坏顺序和 JSON | 在排序前拦截非有限值 | `src/civic_facilities/walking_priority/selection.py` | `tests/test_walking_priority.py::TestLiveSelection::test_irrelevant_numeric_outlier_does_not_propagate` |
 | TRAP-19 | 异常发布中的业务前置条件 | 按正常流程继续下发项目 | 输出领域兜底或对应经核验的备用估算 | `src/civic_facilities/public_directory/receipt.py` | `tests/test_public_directory.py::TestIssuedResult::test_malformed_input_yields_an_auditable_fallback` |
+| TRAP-18 | 换牌新名占用他人未到期旧名 | 整批拒绝会耽搁同批街牌验收，拆次发布又破坏同日验收 | 同一发布版内逐行裁定：冲突行挂起保留旧通告，无冲突行按期生效 | `src/civic_facilities/signboard_renames/adjudication.py` | `tests/test_signboard_renames.py::TestBatchAdjudication::test_dock_is_held_while_lighthouse_takes_effect_in_one_release` |

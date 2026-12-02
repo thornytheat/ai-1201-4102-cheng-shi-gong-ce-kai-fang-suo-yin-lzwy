@@ -1,0 +1,12 @@
+{
+  "base": 1,
+  "operation_id": "orchard-signboard-rename",
+  "renames": [
+    {
+      "id": "orchard-side",
+      "new_name": "果园新舍",
+      "effective_at": 1796100000,
+      "transition_seconds": 1800
+    }
+  ]
+}

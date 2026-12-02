@@ -126,6 +126,7 @@ class FacilityNoticeEdition:
     postings: dict[str, dict[str, int]]
     authority: dict[str, dict] = field(repr=False)
     live_settings: dict = field(default_factory=dict, repr=False)
+    name_claims: tuple = ()
 
 
 @dataclass(frozen=True)

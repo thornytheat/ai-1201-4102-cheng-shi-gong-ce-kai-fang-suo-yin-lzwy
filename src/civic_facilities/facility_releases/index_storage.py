@@ -20,6 +20,12 @@ CREATE TABLE IF NOT EXISTS postings (
 CREATE INDEX IF NOT EXISTS postings_by_item ON postings(revision,item);
 CREATE TABLE IF NOT EXISTS revoked (item TEXT PRIMARY KEY, revision INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS authority (item TEXT PRIMARY KEY, payload TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS name_claims (
+  revision INTEGER NOT NULL, name_key TEXT NOT NULL, item TEXT NOT NULL,
+  effective_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, kind TEXT NOT NULL,
+  PRIMARY KEY(revision,name_key,item,effective_at)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS name_claims_by_revision ON name_claims(revision);
 CREATE TABLE IF NOT EXISTS operations (
   token TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, response TEXT NOT NULL
 );
@@ -68,6 +74,8 @@ def site_policy_at(db, site_number):
 def copy_site_index(db, source, site_target):
     db.execute('INSERT INTO index_rows SELECT ?,item,payload FROM index_rows WHERE revision=?', (site_target, source))
     db.execute('INSERT INTO postings SELECT ?,term,item,occurrences FROM postings WHERE revision=?', (site_target, source))
+    db.execute('INSERT INTO name_claims SELECT ?,name_key,item,effective_at,expires_at,kind FROM name_claims WHERE revision=?',
+               (site_target, source))
 
 
 def replace_record(db, site_version, site_record, site_tokenizer):
@@ -78,11 +86,37 @@ def replace_record(db, site_version, site_record, site_tokenizer):
     db.execute('INSERT OR REPLACE INTO authority VALUES (?,?)', (key, encode(site_request_body)))
     db.executemany('INSERT INTO postings VALUES (?,?,?,?)',
                    ((site_version, word, key, count) for word, count in site_tokenizer(site_request_body).items()))
+    rebuild_name_claims(db, site_version, site_request_body)
 
 
 def drop_record(db, site_version, key):
     db.execute('DELETE FROM index_rows WHERE revision=? AND item=?', (site_version, key))
     db.execute('DELETE FROM postings WHERE revision=? AND item=?', (site_version, key))
+    db.execute('DELETE FROM name_claims WHERE revision=? AND item=?', (site_version, key))
+
+
+def rebuild_name_claims(db, site_version, site_record):
+    from ..signboard_renames.resolution import claims_for_record
+    db.execute('DELETE FROM name_claims WHERE revision=? AND item=?', (site_version, site_record['id']))
+    db.executemany(
+        'INSERT INTO name_claims VALUES (?,?,?,?,?,?)',
+        ((site_version, claim.name_key, claim.item, claim.effective_at, claim.expires_at, claim.kind)
+         for claim in claims_for_record(site_record)),
+    )
+
+
+def open_name_claims(db, site_number):
+    rows = db.execute("""
+        SELECT name_key,item,effective_at,expires_at,kind FROM name_claims
+        WHERE revision=? AND item NOT IN (SELECT item FROM revoked)
+        ORDER BY name_key,item
+    """, (site_number,))
+    from ..signboard_renames.resolution import NameRegistry
+    return NameRegistry.from_rows(tuple(
+        {'name_key': name_key, 'item': item, 'effective_at': effective_at,
+         'expires_at': expires_at, 'kind': kind}
+        for name_key, item, effective_at, expires_at, kind in rows
+    ))
 
 
 def open_site_release(db, site_requested=None):
@@ -103,4 +137,5 @@ def open_site_release(db, site_requested=None):
     """, (site_number,)):
         site_terms[word][key] = count
     owners = {key: decode(site_request_body) for key, site_request_body in db.execute('SELECT item,payload FROM authority')}
-    return FacilityNoticeEdition(site_number, site_head_version, site_rules, facility_notice_records, dict(site_terms), owners, site_rules if site_number == site_head_version else site_policy_at(db, site_head_version))
+    name_registry = open_name_claims(db, site_number)
+    return FacilityNoticeEdition(site_number, site_head_version, site_rules, facility_notice_records, dict(site_terms), owners, site_rules if site_number == site_head_version else site_policy_at(db, site_head_version), name_registry.claims)
